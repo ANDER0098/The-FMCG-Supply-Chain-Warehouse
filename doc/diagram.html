@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: 1240px 300px; margin: 0; }
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  .canvas {
+    position: relative; width: 1240px; height: 300px; background: #ffffff;
+    font-family: 'Segoe UI', 'Inter', sans-serif;
+    display: flex; align-items: center; justify-content: center; gap: 0;
+    padding: 0 20px; box-sizing: border-box;
+  }
+  .node {
+    width: 172px; min-height: 130px; box-sizing: border-box;
+    background: #f9eef0; border: 2px solid rgba(200, 43, 69, 0.45);
+    border-radius: 10px; padding: 16px 14px; text-align: center;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .node .phase {
+    font-size: 12px; font-weight: 600; letter-spacing: 2px;
+    color: #c82b45; text-transform: uppercase; margin-bottom: 8px;
+  }
+  .node .title { font-size: 17px; font-weight: 700; color: #1b1a18; line-height: 1.25; }
+  .node .desc { font-size: 13px; color: #5a5751; margin-top: 8px; line-height: 1.35; }
+  .arrow {
+    flex: 0 0 34px; display: flex; align-items: center; justify-content: center;
+    color: #c82b45; font-size: 26px; font-weight: 700;
+  }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="node">
+    <div class="phase">Phase 1</div>
+    <div class="title">generate_data.py</div>
+    <div class="desc">Python + pandas<br>synthetic FMCG data<br>with planted fraud</div>
+  </div>
+  <div class="arrow">&#8594;</div>
+  <div class="node">
+    <div class="phase">Extract</div>
+    <div class="title">7 CSV files</div>
+    <div class="desc">5 dimensions<br>2 fact tables<br>184,810 rows</div>
+  </div>
+  <div class="arrow">&#8594;</div>
+  <div class="node">
+    <div class="phase">Phase 2</div>
+    <div class="title">PostgreSQL<br>star schema</div>
+    <div class="desc">DDL + COPY load<br>PK / FK / CHECK<br>indexes</div>
+  </div>
+  <div class="arrow">&#8594;</div>
+  <div class="node">
+    <div class="phase">Truth Layer</div>
+    <div class="title">Stock<br>reconciliation</div>
+    <div class="desc">dense date spine<br>daily ledger<br>18,100 rows</div>
+  </div>
+  <div class="arrow">&#8594;</div>
+  <div class="node">
+    <div class="phase">Phase 3</div>
+    <div class="title">3 detectors<br>+ risk view</div>
+    <div class="desc">window functions<br>FILTER, LAG, z-scores<br>vw_fraud_risk_score</div>
+  </div>
+  <div class="arrow">&#8594;</div>
+  <div class="node">
+    <div class="phase">Phase 4</div>
+    <div class="title">BI layer</div>
+    <div class="desc">risk list exports<br>chart design for<br>Power BI dashboards</div>
+  </div>
+</div>
+</body>
+</html>
