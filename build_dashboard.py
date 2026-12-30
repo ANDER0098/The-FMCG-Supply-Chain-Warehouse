@@ -1,23 +1,5 @@
-# ============================================================
-# build_dashboard.py - Phase 4: Presentation Layer
-# ============================================================
-# Pipeline:  reports/csv/*.csv  -->  matplotlib charts  -->
-#            single self-contained reports/dashboard.html
-#
-# WHY THIS DESIGN:
-#  - All business logic already ran in SQL (the warehouse + the
-#    fraud view). Python here is ONLY a rendering layer.
-#  - Charts are embedded into the HTML as base64 data URIs, so the
-#    dashboard is ONE file: double-click it, email it, host it -
-#    no server, no internet, no missing images.
-#  - matplotlib "Agg" backend = headless rendering (no popup window),
-#    which is what you want for scripted report generation.
-#
-# Run:  py build_dashboard.py   (after sql/08_dashboard_exports.sql)
-# ============================================================
 from pathlib import Path
 import base64
-from datetime import datetime
 
 import pandas as pd
 import matplotlib
@@ -26,12 +8,11 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 
 ROOT     = Path(__file__).resolve().parent
-CSV_DIR  = ROOT / "reports" / "csv"
-CHART_DIR = ROOT / "reports" / "charts"
-OUT_FILE = ROOT / "reports" / "dashboard.html"
+CSV_DIR  = ROOT / "report" / "csv"
+CHART_DIR = ROOT / "report" / "charts"
+OUT_FILE = ROOT / "report" / "dashboard.html"
 CHART_DIR.mkdir(parents=True, exist_ok=True)
 
-# One shared palette so every chart speaks the same visual language.
 BLUE, RED, AMBER, GREEN, GREY = "#4e79a7", "#e15759", "#f28e2b", "#59a14f", "#9aa0ab"
 plt.rcParams.update({
     "figure.facecolor": "#1b1e27", "axes.facecolor": "#1b1e27",
@@ -43,9 +24,6 @@ plt.rcParams.update({
 
 TIER_COLORS = {"CRITICAL": "#c0392b", "HIGH": RED, "MEDIUM": AMBER, "CLEAN": GREEN}
 
-# ------------------------------------------------------------
-# Load the SQL extracts
-# ------------------------------------------------------------
 risk   = pd.read_csv(CSV_DIR / "risk_list.csv")
 dist005 = pd.read_csv(CSV_DIR / "dist005_daily.csv", parse_dates=["full_date"])
 dist018 = pd.read_csv(CSV_DIR / "dist018_sku001_daily.csv", parse_dates=["full_date"])
@@ -58,43 +36,37 @@ def save(fig, name):
     return path
 
 def img64(path: Path) -> str:
-    """Embed a file as a data URI so the HTML has zero external deps."""
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
-# ------------------------------------------------------------
-# CHART 1 - Channel stuffing: DIST005 daily purchases vs his normal
-# The trailing average is computed with pandas' rolling(), the exact
-# twin of the SQL window we used in file 04:
-#   shift(1).rolling(28).mean()  ==  ROWS BETWEEN 28 PRECEDING AND 1 PRECEDING
-# ------------------------------------------------------------
 dist005["trail"] = dist005["primary_units"].shift(1).rolling(28, min_periods=1).mean()
-flagged = dist005[dist005["primary_units"] >= 4 * dist005["trail"].fillna(0)]
+flagged = dist005[
+    dist005["full_date"].dt.is_month_end
+    & dist005["trail"].ge(500)
+    & dist005["primary_units"].ge(4 * dist005["trail"])
+]
 
 fig, ax = plt.subplots(figsize=(9.6, 3.4))
 ax.plot(dist005["full_date"], dist005["primary_units"], color=BLUE, lw=1.2, label="Daily purchases (units)")
 ax.plot(dist005["full_date"], dist005["trail"], color=GREY, lw=1.2, ls="--", label="Trailing 28-day average")
 ax.scatter(flagged["full_date"], flagged["primary_units"], color=RED, s=42, zorder=3,
-           label=f"Flagged spike (>=4x normal): {len(flagged)} days")
-ax.set_title("DIST005 - purchases from the company (Jan-Jun 2023)", fontsize=10, loc="left")
+           label=f"Month-end spikes (4x or more): {len(flagged)}")
+ax.set_title("DIST005 - primary purchases (Jan-Jun 2023)", fontsize=10, loc="left")
 ax.set_ylabel("units / day")
 ax.legend(loc="upper left", fontsize=8, framealpha=0.2)
 fig.autofmt_xdate()
 chart1 = save(fig, "channel_stuffing.png")
 
-# ------------------------------------------------------------
-# CHART 2 - Promo leakage: DIST018 SKU001 secondary sales
-# ------------------------------------------------------------
 fig, ax = plt.subplots(figsize=(9.6, 3.4))
 ax.axvspan(pd.Timestamp("2023-04-10"), pd.Timestamp("2023-04-25"),
            color=AMBER, alpha=0.25, label="Promo window (20% off)")
 ax.plot(dist018["full_date"], dist018["secondary_units"], color=BLUE, lw=1.4,
         label="Daily sales to kiranas (units)")
-ax.annotate("HOARDING\nzero sales while holding\n91,499 units of stock",
-            xy=(pd.Timestamp("2023-04-17"), 40), xytext=(pd.Timestamp("2023-03-24"), 240),
+ax.annotate("No recorded sales\n10-25 April",
+            xy=(pd.Timestamp("2023-04-17"), 0), xytext=(pd.Timestamp("2023-03-24"), 240),
             color=AMBER, fontsize=8, ha="center",
             arrowprops=dict(arrowstyle="->", color=AMBER))
-ax.annotate("DUMP\n3x baseline, full margin",
-            xy=(pd.Timestamp("2023-04-28"), 357), xytext=(pd.Timestamp("2023-05-16"), 330),
+ax.annotate("Sales resume\n26 April",
+            xy=(pd.Timestamp("2023-04-26"), 357), xytext=(pd.Timestamp("2023-05-16"), 330),
             color=RED, fontsize=8, ha="center",
             arrowprops=dict(arrowstyle="->", color=RED))
 ax.set_title("DIST018 / SKU001 - sales to kirana stores around the April promo", fontsize=10, loc="left")
@@ -103,9 +75,6 @@ ax.legend(loc="upper left", fontsize=8, framealpha=0.2)
 fig.autofmt_xdate()
 chart2 = save(fig, "promo_leakage.png")
 
-# ------------------------------------------------------------
-# CHART 3 - Route falsification: drop-size distribution
-# ------------------------------------------------------------
 bucket_order = ["1-20", "21-60", "61-100", "101-150", "151-200",
                 "201-250", "251-300", "300+"]
 pivot = (drops.pivot(index="bucket", columns="cohort", values="drop_count")
@@ -113,23 +82,20 @@ pivot = (drops.pivot(index="bucket", columns="cohort", values="drop_count")
 x = range(len(bucket_order))
 w = 0.38
 fig, ax = plt.subplots(figsize=(9.6, 3.4))
-ax.bar([i - w/2 for i in x], pivot["DIST012 (falsifier)"], width=w,
-       color=RED, label="DIST012 (falsifier)")
+ax.bar([i - w/2 for i in x], pivot["DIST012"], width=w,
+       color=RED, label="DIST012")
 ax.bar([i + w/2 for i in x], pivot["All other distributors"], width=w,
        color=GREY, label="All other distributors (19)")
-ax.set_yscale("log")   # honest shops make ~170k small drops; linear scale would flatten everything
+ax.set_yscale("log")
 ax.set_xticks(list(x))
 ax.set_xticklabels(bucket_order)
-ax.set_xlabel("units delivered to ONE kirana in ONE day")
+ax.set_xlabel("units per delivery")
 ax.set_ylabel("number of drops (log scale)")
-ax.set_title("Drop-size distribution: DIST012 ships physically implausible loads", fontsize=10, loc="left")
+ax.set_title("Delivery sizes by distributor group", fontsize=10, loc="left")
 ax.legend(fontsize=8, framealpha=0.2)
 chart3 = save(fig, "drop_sizes.png")
 
-# ------------------------------------------------------------
-# CHART 4 - The ranked risk list
-# ------------------------------------------------------------
-top = risk.head(8).iloc[::-1]  # reverse so the biggest bar is on top
+top = risk.head(8).iloc[::-1]
 fig, ax = plt.subplots(figsize=(9.6, 3.0))
 colors = [TIER_COLORS.get(t, GREY) for t in top["risk_tier"]]
 ax.barh(top["distributor_id"], top["risk_score"], color=colors)
@@ -137,13 +103,10 @@ for y_pos, (_, row) in enumerate(top.iterrows()):
     ax.text(row["risk_score"] + 0.6, y_pos, f"{int(row['risk_score'])}  {row['risk_tier']}",
             va="center", fontsize=8, color="#dfe3ea")
 ax.set_xlim(0, 60)
-ax.set_xlabel("fraud risk score (0-100)")
-ax.set_title("Ranked risk list - who the Regional Sales Manager calls first", fontsize=10, loc="left")
+ax.set_xlabel("risk score (0-100)")
+ax.set_title("Distributor risk scores", fontsize=10, loc="left")
 chart4 = save(fig, "risk_ranking.png")
 
-# ------------------------------------------------------------
-# KPIs computed from the risk view extract
-# ------------------------------------------------------------
 kpis = {
     "distributors": len(risk),
     "high_risk": int((risk["risk_tier"] == "HIGH").sum()),
@@ -151,9 +114,6 @@ kpis = {
     "dumps": int(risk["route_dump_events"].sum()),
 }
 
-# ------------------------------------------------------------
-# HTML assembly (charts embedded as base64 -> one portable file)
-# ------------------------------------------------------------
 css = """
   body { background:#12141a; color:#dfe3ea; font-family:'Segoe UI',Arial,sans-serif;
          margin:0; padding:32px 40px; }
@@ -179,7 +139,26 @@ css = """
   .card h2 { font-size:15px; margin:0 0 6px 0; }
   .card p { color:#9aa0ab; font-size:12.5px; margin:0 0 14px 0; line-height:1.5; }
   img { width:100%; border-radius:6px; }
-  footer { color:#6b7280; font-size:11px; margin-top:30px; line-height:1.6; }
+  footer { color:#aab4c4; font-size:11px; margin-top:20px; line-height:1.6; }
+  @media print {
+    @page { size:A4; margin:0; }
+    body { padding:26px 32px; print-color-adjust:exact; }
+    .kpi { min-width:0; flex:1; padding:10px 12px; }
+    .kpis { margin-bottom:16px; gap:10px; }
+    .card { padding:12px 16px; margin-bottom:14px; break-inside:avoid; }
+    .card p { margin-bottom:6px; }
+    .kpis + .card + .card + .card { break-before:page; padding-top:28px; }
+    tr, table { break-inside:avoid; }
+    td, th { padding:4px 7px; }
+    .card img { display:block; max-height:225px; object-fit:contain; }
+    .kpis + .card img, .kpis + .card + .card img { max-height:315px; }
+    footer { margin-top:8px; }
+  }
+  @media screen and (max-width: 730px) {
+    body { padding:16px; }
+    .card { padding:14px; overflow-x:auto; }
+    .kpi { min-width:100px; flex:1; }
+  }
 """
 
 rows_html = ""
@@ -196,54 +175,44 @@ def card(title, text, img):
     return f'<div class="card"><h2>{title}</h2><p>{text}</p><img src="{img64(img)}" alt="{title}"></div>'
 
 html = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<title>FMCG Supply Chain Integrity Engine</title><style>{css}</style></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FMCG distributor review</title><style>{css}</style></head>
 <body>
-<h1>FMCG Supply Chain Integrity Engine</h1>
-<div class="sub">Regional Sales Manager view &middot; Jan-Jun 2023 &middot; generated {datetime.now():%d %b %Y %H:%M}</div>
+<h1>FMCG distributor review</h1>
+<div class="sub">Synthetic sales data &middot; Jan-Jun 2023</div>
 
 <div class="kpis">
   <div class="kpi"><div class="v">{kpis['distributors']}</div><div class="l">distributors screened</div></div>
-  <div class="kpi alert"><div class="v">{kpis['high_risk']}</div><div class="l">HIGH-risk (fraud likely)</div></div>
-  <div class="kpi"><div class="v">{kpis['stuffing']}</div><div class="l">month-end stuffing spikes</div></div>
-  <div class="kpi"><div class="v">{kpis['dumps']}</div><div class="l">bulk dump deliveries</div></div>
+  <div class="kpi alert"><div class="v">{kpis['high_risk']}</div><div class="l">high priority</div></div>
+  <div class="kpi"><div class="v">{kpis['stuffing']}</div><div class="l">month-end spikes</div></div>
+  <div class="kpi"><div class="v">{kpis['dumps']}</div><div class="l">bulk deliveries</div></div>
 </div>
 
-{card("1. Channel Stuffing - DIST005",
-      "Five month-ends show purchases 8-20x this distributor's own normal rate while his sales "
-      "to kirana stores stayed flat (611 vs a 635/day average). Goods moved on paper only - "
-      "classic target-pressure stuffing by the servicing rep.",
-      chart1)}
+{card("1. Month-end purchases | DIST005",
+      "Purchases exceeded four times the previous 28-day average at five month-ends. "
+      "Compare these orders with retail sales and closing stock.", chart1)}
 
-{card("2. Promotion Leakage - DIST018",
-      "During the 20% promo (shaded) this distributor reported ZERO sales of the promoted SKU "
-      "while holding 91,499 units in stock - then sold at 3x baseline the morning after the promo "
-      "ended. The discount was pocketed, never passed to consumers.",
-      chart2)}
+{card("2. Promotion sales | DIST018",
+      "No sales of SKU001 were recorded from 10 to 25 April. "
+      "The next day, stores bought 357 units. Check the timing against the promotion terms.", chart2)}
 
-{card("3. Route Falsification - DIST012",
-      "Every honest drop to a kirana shop is 5-20 units. DIST012 made 168 deliveries of 100-300 "
-      "units to single shops - 29.7% of his total volume. No neighbourhood store can shelve that; "
-      "he invoices entire routes at one shop to claim route allowances.",
-      chart3)}
+{card("3. Delivery sizes | DIST012",
+      "This distributor recorded 168 deliveries of at least 100 units. "
+      "These accounted for 29.7% of its volume. Check the invoices against the delivery records.", chart3)}
 
-{card("4. Ranked Risk List",
-      "All three detectors fused into one transparent score (stuffing 40 / promo 30 / route 30). "
-      "DIST003's single mild flag is statistical noise - parked in MEDIUM for a routine check, "
-      "which is exactly how a real investigate-list should behave.",
-      chart4)}
+{card("4. Review priorities",
+      "Three distributors scored at least 25 points. A single month-end spike put DIST003 in the medium tier.", chart4)}
 
-<div class="card"><h2>Actionable Risk List (top 10 of {kpis['distributors']})</h2>
+<div class="card"><h2>Distributors by score (top 10 of {kpis['distributors']})</h2>
 <table>
-<tr><th>ID</th><th>Distributor</th><th>Region</th><th>Stuffing flags</th>
-<th>Promo leaks</th><th>Bulk dumps</th><th>Score</th><th>Tier</th></tr>
+<tr><th>ID</th><th>Distributor</th><th>Region</th><th>Spikes</th>
+<th>Promo flags</th><th>Bulk deliveries</th><th>Score</th><th>Tier</th></tr>
 {rows_html}
 </table></div>
 
 <footer>
-Method: PostgreSQL star schema (7 dimensions, 3 facts, daily stock reconciliation ledger) &rarr;
-three blind detectors (trailing-window ratios, promo-window conditional aggregation,
-z-scored drop sizes) &rarr; transparent weighted score. Source: sql/01-08, view vw_fraud_risk_score.
+The risk view assigns up to 40 points for purchase spikes, 30 for promotion gaps and 30 for bulk deliveries.
+The scores prioritise follow-up on simulated transactions.
 </footer>
 </body></html>"""
 

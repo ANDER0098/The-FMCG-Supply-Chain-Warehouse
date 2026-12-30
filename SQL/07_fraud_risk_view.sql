@@ -1,27 +1,5 @@
--- ============================================================
--- FILE 07: THE FRAUD RISK SCORE VIEW
--- ============================================================
--- One query to rule them all: fuse the three detectors into a
--- single ranked risk list per distributor.
---
--- KEY SQL CONCEPT - THE VIEW:
---   CREATE VIEW stores a query in the database under a name.
---   Every future SELECT * FROM vw_fraud_risk_score re-runs the
---   logic live - always fresh, never stale, no maintenance job.
---   BI tools (Power BI etc.) connect to views, not giant queries.
---
--- THE SCORING MODEL (transparent by design - auditors hate black boxes):
---   Channel Stuffing : 10 pts per flagged month-end spike, cap 40
---   Promo Leakage    : 30 pts if any hoard-&-dump pattern found
---   Route Falsif.    : 30 pts if bulk dumps >= 20% of volume,
---                      12 pts if repeated dumps exist at all
---   Tiers: >= 60 CRITICAL | >= 25 HIGH | > 0 MEDIUM | 0 CLEAN
--- ============================================================
-
 CREATE OR REPLACE VIEW vw_fraud_risk_score AS
 WITH
--- --- Detector 1 recap: month-end primary spikes >= 4x trailing avg
--- (aggregated to distributor-DAY grain first - see file 04 for why)
 stuffing AS (
     SELECT distributor_id, COUNT(*) AS spike_days
     FROM (
@@ -53,7 +31,6 @@ stuffing AS (
     ) flagged
     GROUP BY distributor_id
 ),
--- --- Detector 2 recap: SKU hoarded through a promo then dumped after
 promo_leak AS (
     SELECT distributor_id, COUNT(*) AS leaked_skus
     FROM (
@@ -61,10 +38,6 @@ promo_leak AS (
         FROM dim_promotion pr
         JOIN fact_stock_reconciliation r ON r.sku_id = pr.sku_id
         JOIN dim_date dd ON dd.date_id = r.date_id
-        -- Restrict to baseline + promo + 15-day post window. Without
-        -- this, the post-promo average stretches to end of data and
-        -- dilutes the dump signal below the threshold (bug we hit live:
-        -- DIST018 silently vanished from the risk list).
         WHERE dd.full_date BETWEEN pr.promo_start - INTERVAL '14 days'
                               AND pr.promo_end   + INTERVAL '15 days'
         GROUP BY r.distributor_id, r.sku_id
@@ -81,7 +54,6 @@ promo_leak AS (
     ) leaked_skus_list
     GROUP BY distributor_id
 ),
--- --- Detector 3 recap: bulk dumps (>=100 units to one kirana in a day)
 route AS (
     SELECT distributor_id,
            COUNT(*) FILTER (WHERE qty_units >= 100) AS bulk_dumps,
@@ -90,9 +62,6 @@ route AS (
     FROM fact_secondary_sales
     GROUP BY distributor_id
 )
--- SQL cannot reference a column alias elsewhere in the SAME SELECT
--- list, so points are computed in an inner query and the total +
--- tier (which DO depend on the points) in a clean outer query.
 SELECT distributor_id,
        distributor_name,
        region,
@@ -128,8 +97,6 @@ FROM (
     LEFT JOIN promo_leak pl ON pl.distributor_id = d.distributor_id
     LEFT JOIN route      rt ON rt.distributor_id = d.distributor_id
 ) scored;
-
--- Ranked risk list: the Regional Sales Manager's daily read.
 SELECT distributor_id, distributor_name, region,
        stuffing_flags, promo_leak_flags, route_dump_events,
        stuffing_pts, promo_pts, route_pts,
