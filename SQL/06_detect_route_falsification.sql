@@ -25,8 +25,8 @@ SELECT s.distributor_id,
        s.kiranas_hit_by_dumps,
        s.bulk_volume_pct,
        CASE
-           WHEN s.bulk_dumps >= 5          THEN 'REPEATED BULK DELIVERIES'
-           WHEN s.bulk_dumps > 0           THEN 'REVIEW'
+           WHEN s.bulk_dumps >= 5          THEN 'FALSIFIED - BULK DUMPING'
+           WHEN s.bulk_dumps > 0           THEN 'SUSPECT - INVESTIGATE'
            ELSE 'OK'
        END AS verdict
 FROM drop_stats s

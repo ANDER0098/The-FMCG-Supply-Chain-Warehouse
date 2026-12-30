@@ -30,7 +30,7 @@ SELECT distributor_id,
            WHEN promo_daily    <= 0.1 * baseline_daily
             AND baseline_daily >= 50
             AND post_promo_daily >= 1.5 * baseline_daily
-           THEN 'REVIEW PROMOTION'
+           THEN 'LEAKAGE - HOARD & DUMP'
            ELSE 'OK'
        END AS verdict
 FROM windowed

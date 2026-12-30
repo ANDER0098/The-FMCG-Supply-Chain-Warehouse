@@ -1,8 +1,8 @@
 bucket,cohort,drop_count
-101-150,DIST012,1
+101-150,DIST012 (falsifier),1
 21-60,All other distributors,126
 1-20,All other distributors,171664
-201-250,DIST012,57
-251-300,DIST012,64
-1-20,DIST012,7370
-151-200,DIST012,46
+201-250,DIST012 (falsifier),57
+251-300,DIST012 (falsifier),64
+1-20,DIST012 (falsifier),7370
+151-200,DIST012 (falsifier),46

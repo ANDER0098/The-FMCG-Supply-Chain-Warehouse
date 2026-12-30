@@ -27,17 +27,8 @@ python build_dashboard.py
 
 Open `report/dashboard.html` locally. To update the PDF and the [pipeline diagram](doc/diagram.png), run `node doc/render_reports.js` with Playwright and Chromium installed.
 
-## Rebuild the warehouse
+## Warehouse inputs
 
-The [generator](generate_data.py) uses seed 42. It fills in the secondary sales file and skips existing dimension and primary sales files. Run it once before loading a fresh checkout.
-
-Use a dedicated PostgreSQL database called `fmcg`. The schema script drops and recreates the project tables and view. Run psql from the repository root so the import and export paths resolve.
-
-```sh
-python generate_data.py
-psql -v ON_ERROR_STOP=1 -d fmcg -f SQL/01_schema.sql -f SQL/02_load_data.sql -f SQL/03_stock_reconciliation.sql
-psql -v ON_ERROR_STOP=1 -d fmcg -f SQL/07_fraud_risk_view.sql -f SQL/08_dashboard_exports.sql
-python build_dashboard.py
-```
+The repository includes the original primary orders and the saved SQL results. The secondary sales file contains no rows. Rebuilding the warehouse requires the full secondary sales input. The dashboard uses the saved extracts.
 
 The [stock ledger](SQL/03_stock_reconciliation.sql) converts cases to units and includes days without transactions. The [purchase query](SQL/04_detect_channel_stuffing.sql) totals all five products per distributor per day before calculating the 28-day average. Separate queries cover [promotion periods](SQL/05_detect_promotion_leakage.sql) and [delivery sizes](SQL/06_detect_route_falsification.sql).

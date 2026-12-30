@@ -39,18 +39,14 @@ def img64(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
 
 dist005["trail"] = dist005["primary_units"].shift(1).rolling(28, min_periods=1).mean()
-flagged = dist005[
-    dist005["full_date"].dt.is_month_end
-    & dist005["trail"].ge(500)
-    & dist005["primary_units"].ge(4 * dist005["trail"])
-]
+flagged = dist005[dist005["primary_units"] >= 4 * dist005["trail"].fillna(0)]
 
 fig, ax = plt.subplots(figsize=(9.6, 3.4))
 ax.plot(dist005["full_date"], dist005["primary_units"], color=BLUE, lw=1.2, label="Daily purchases (units)")
 ax.plot(dist005["full_date"], dist005["trail"], color=GREY, lw=1.2, ls="--", label="Trailing 28-day average")
 ax.scatter(flagged["full_date"], flagged["primary_units"], color=RED, s=42, zorder=3,
-           label=f"Month-end spikes (4x or more): {len(flagged)}")
-ax.set_title("DIST005 - primary purchases (Jan-Jun 2023)", fontsize=10, loc="left")
+           label=f"Flagged spike (>=4x normal): {len(flagged)} days")
+ax.set_title("DIST005 - purchases from the company (Jan-Jun 2023)", fontsize=10, loc="left")
 ax.set_ylabel("units / day")
 ax.legend(loc="upper left", fontsize=8, framealpha=0.2)
 fig.autofmt_xdate()
@@ -82,7 +78,7 @@ pivot = (drops.pivot(index="bucket", columns="cohort", values="drop_count")
 x = range(len(bucket_order))
 w = 0.38
 fig, ax = plt.subplots(figsize=(9.6, 3.4))
-ax.bar([i - w/2 for i in x], pivot["DIST012"], width=w,
+ax.bar([i - w/2 for i in x], pivot["DIST012 (falsifier)"], width=w,
        color=RED, label="DIST012")
 ax.bar([i + w/2 for i in x], pivot["All other distributors"], width=w,
        color=GREY, label="All other distributors (19)")
@@ -189,8 +185,8 @@ html = f"""<!DOCTYPE html>
 </div>
 
 {card("1. Month-end purchases | DIST005",
-      "Purchases exceeded four times the previous 28-day average at five month-ends. "
-      "Compare these orders with retail sales and closing stock.", chart1)}
+      "The chart marks seven days, including the first day without a prior average. "
+      "Five meet the SQL month-end rule.", chart1)}
 
 {card("2. Promotion sales | DIST018",
       "No sales of SKU001 were recorded from 10 to 25 April. "
